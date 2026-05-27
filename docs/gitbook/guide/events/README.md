@@ -57,6 +57,48 @@ The `QueueEvents` class is implemented using [Redis streams](https://redis.io/to
 The event stream is auto-trimmed so that its size does not grow too much, by default it is \~10.000 events, but this can be configured with the `streams.events.maxLen` option.
 {% endhint %}
 
+## Real-time updates
+
+`QueueEvents` is the usual building block for real-time queue updates because it
+can listen to events emitted by every worker processing the queue. A common
+pattern is to publish these events to a dashboard over websockets or
+server-sent events:
+
+```typescript
+import { QueueEvents } from 'bullmq';
+
+const queueEvents = new QueueEvents('Paint', { connection });
+
+queueEvents.on('completed', ({ jobId, returnvalue }) => {
+  sendToDashboard({ type: 'completed', jobId, returnvalue });
+});
+
+queueEvents.on('failed', ({ jobId, failedReason }) => {
+  sendToDashboard({ type: 'failed', jobId, failedReason });
+});
+
+queueEvents.on(
+  'progress',
+  ({ jobId, data }: { jobId: string; data: number | object }) => {
+    sendToDashboard({ type: 'progress', jobId, data });
+  },
+);
+```
+
+For long-running jobs or jobs that model a batch of work, update progress from
+the worker:
+
+```typescript
+await job.updateProgress({ completed: 3, total: 10 });
+```
+
+Remember to close `QueueEvents` during shutdown so its Redis connection is
+released:
+
+```typescript
+await queueEvents.close();
+```
+
 ### Manual trim events
 
 In case you need to trim your events manually, you can use **`trimEvents`** method:
